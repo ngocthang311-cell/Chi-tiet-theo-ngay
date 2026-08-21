@@ -1,0 +1,999 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Dashboard Theo Dõi Tiến Độ Dự Án</title>
+    <!-- Tailwind CSS CDN -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Chart.js CDN -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <!-- Chart.js DataLabels Plugin -->
+    <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-datalabels@2.2.0"></script>
+    <!-- Lucide Icons -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <!-- SheetJS CDN (XLSX Parser) -->
+    <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+    <style>
+        body {
+            background-color: #f3f4f6;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+        }
+        .card {
+            background: #ffffff;
+            border-radius: 12px;
+            box-shadow: 0 4px 6px -1px rgba(0,0,0,0.05), 0 2px 4px -1px rgba(0,0,0,0.03);
+            transition: all 0.2s ease-in-out;
+        }
+        .card:hover {
+            box-shadow: 0 10px 15px -3px rgba(0,0,0,0.1), 0 4px 6px -2px rgba(0,0,0,0.05);
+        }
+    </style>
+</head>
+<body class="p-4 md:p-8 min-h-screen">
+    <div class="max-w-7xl mx-auto space-y-6">
+        
+        <!-- HEADER -->
+        <div class="card p-6 bg-gradient-to-r from-blue-700 via-indigo-700 to-purple-800 text-white flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
+            <div>
+                <h1 class="text-2xl md:text-3xl font-bold flex items-center gap-3">
+                    <i data-lucide="activity" class="w-8 h-8"></i>
+                    DASHBOARD THEO DÕI TIẾN ĐỘ DỰ ÁN
+                </h1>
+                <p class="text-blue-100 mt-1 text-sm md:text-base">Quản lý Chuyển hàng, Lắp đặt, Tích hợp & Phát sóng theo Tỉnh/Thành phố</p>
+                <div class="mt-2 flex items-center gap-2">
+                    <span id="sync-badge" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-blue-900/60 text-blue-200 border border-blue-400/30">
+                        <span id="sync-dot" class="w-2 h-2 rounded-full bg-yellow-400 animate-pulse"></span>
+                        <span id="sync-status">Đang kết nối Google Sheets...</span>
+                    </span>
+                    <button onclick="loadGoogleSheet()" class="text-xs bg-white/20 hover:bg-white/30 text-white px-2.5 py-1 rounded-md transition font-medium flex items-center gap-1">
+                        <i data-lucide="refresh-cw" class="w-3 h-3"></i> Đồng bộ ngay
+                    </button>
+                </div>
+            </div>
+            <div class="bg-white/10 backdrop-blur-md px-4 py-2 rounded-lg text-right border border-white/20">
+                <span class="text-xs uppercase tracking-wider text-blue-200">Tổng số Trạm (Site):</span>
+                <div id="total-sites-kpi" class="text-2xl font-black text-yellow-300">0</div>
+            </div>
+        </div>
+
+        <!-- FILE UPLOAD & SYNC BAR -->
+        <div class="card p-5 border-2 border-dashed border-indigo-200 hover:border-indigo-400 bg-indigo-50/30 transition-all">
+            <div class="flex flex-col sm:flex-row items-center justify-between gap-4">
+                <div class="flex items-center gap-3">
+                    <div class="p-3 bg-indigo-100 text-indigo-600 rounded-lg">
+                        <i data-lucide="sheet" class="w-6 h-6"></i>
+                    </div>
+                    <div>
+                        <h3 class="font-bold text-gray-800 text-sm">Nguồn dữ liệu trực tuyến (Google Sheets)</h3>
+                        <p class="text-xs text-gray-500" id="file-status">Đang tự động đồng bộ từ Google Sheets Hợp đồng 900-26</p>
+                    </div>
+                </div>
+                <div class="flex items-center gap-3 w-full sm:w-auto">
+                    <button onclick="loadGoogleSheet()" class="w-full sm:w-auto text-center bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold py-2.5 px-4 rounded-lg transition flex items-center justify-center gap-2 shadow-sm">
+                        <i data-lucide="refresh-cw" class="w-4 h-4"></i>
+                        Đồng bộ Online
+                    </button>
+                    <label for="excel-file-input" class="cursor-pointer w-full sm:w-auto text-center bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold py-2.5 px-4 rounded-lg transition flex items-center justify-center gap-2 shadow-sm">
+                        <i data-lucide="upload" class="w-4 h-4"></i>
+                        Nạp File Excel
+                    </label>
+                    <input type="file" id="excel-file-input" accept=".xlsx, .xls, .csv" class="hidden" onchange="handleFileUpload(event)">
+                </div>
+            </div>
+        </div>
+
+        <!-- FILTERS -->
+        <div class="card p-5">
+            <h2 class="text-base font-semibold text-gray-700 mb-4 flex items-center gap-2">
+                <i data-lucide="filter" class="w-5 h-5 text-blue-600"></i>
+                Bộ Lọc Dữ Liệu
+            </h2>
+            <div class="grid grid-cols-1 md:grid-cols-4 gap-4">
+                <div>
+                    <label class="block text-xs font-semibold text-gray-600 uppercase mb-1">Tỉnh / Thành phố</label>
+                    <select id="province-select" onchange="updateDashboard()" class="w-full border-gray-300 border rounded-lg p-2.5 text-sm focus:ring-2 focus:ring-blue-500 focus:outline-none bg-white">
+                        <option value="ALL">-- Tất cả các Tỉnh --</option>
+                    </select>
+                </div>
+                <div>
+                    <label class="block text-xs font-semibold text-gray-600 uppercase mb-1">Từ ngày</label>
+                    <input type="date" id="start-date" onchange="updateDashboard()" class="w-full border-gray-300 border rounded-lg p-2.5 text-sm focus:ring-2 focus:ring-blue-500 focus:outline-none bg-white">
+                </div>
+                <div>
+                    <label class="block text-xs font-semibold text-gray-600 uppercase mb-1">Đến ngày</label>
+                    <input type="date" id="end-date" onchange="updateDashboard()" class="w-full border-gray-300 border rounded-lg p-2.5 text-sm focus:ring-2 focus:ring-blue-500 focus:outline-none bg-white">
+                </div>
+                <div class="flex items-end gap-2">
+                    <button onclick="resetFilters()" class="w-full bg-gray-100 hover:bg-gray-200 text-gray-700 text-sm font-medium py-2.5 px-4 rounded-lg transition border border-gray-300 flex items-center justify-center gap-2">
+                        <i data-lucide="rotate-ccw" class="w-4 h-4"></i>
+                        Xóa Lọc
+                    </button>
+                </div>
+            </div>
+        </div>
+
+        <!-- SUMMARY STATS -->
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            <div class="card p-5 border-l-4 border-blue-500">
+                <div class="flex items-center justify-between">
+                    <div>
+                        <p class="text-xs font-bold text-gray-500 uppercase tracking-wider">Chuyển hàng</p>
+                        <h3 id="stat-ch-total" class="text-2xl font-bold text-gray-800 mt-1">0</h3>
+                    </div>
+                    <div class="p-3 bg-blue-50 text-blue-600 rounded-full">
+                        <i data-lucide="truck" class="w-6 h-6"></i>
+                    </div>
+                </div>
+                <div class="mt-4 pt-3 border-t border-gray-100 flex justify-between text-xs text-gray-600">
+                    <span>TB toàn thời gian:</span>
+                    <span id="stat-ch-avg" class="font-bold text-blue-600">0 / ngày</span>
+                </div>
+            </div>
+
+            <div class="card p-5 border-l-4 border-amber-500">
+                <div class="flex items-center justify-between">
+                    <div>
+                        <p class="text-xs font-bold text-gray-500 uppercase tracking-wider">Lắp đặt</p>
+                        <h3 id="stat-ld-total" class="text-2xl font-bold text-gray-800 mt-1">0</h3>
+                    </div>
+                    <div class="p-3 bg-amber-50 text-amber-600 rounded-full">
+                        <i data-lucide="wrench" class="w-6 h-6"></i>
+                    </div>
+                </div>
+                <div class="mt-4 pt-3 border-t border-gray-100 flex justify-between text-xs text-gray-600">
+                    <span>TB toàn thời gian:</span>
+                    <span id="stat-ld-avg" class="font-bold text-amber-600">0 / ngày</span>
+                </div>
+            </div>
+
+            <div class="card p-5 border-l-4 border-purple-500">
+                <div class="flex items-center justify-between">
+                    <div>
+                        <p class="text-xs font-bold text-gray-500 uppercase tracking-wider">Tích hợp</p>
+                        <h3 id="stat-th-total" class="text-2xl font-bold text-gray-800 mt-1">0</h3>
+                    </div>
+                    <div class="p-3 bg-purple-50 text-purple-600 rounded-full">
+                        <i data-lucide="cpu" class="w-6 h-6"></i>
+                    </div>
+                </div>
+                <div class="mt-4 pt-3 border-t border-gray-100 flex justify-between text-xs text-gray-600">
+                    <span>TB toàn thời gian:</span>
+                    <span id="stat-th-avg" class="font-bold text-purple-600">0 / ngày</span>
+                </div>
+            </div>
+
+            <div class="card p-5 border-l-4 border-emerald-500">
+                <div class="flex items-center justify-between">
+                    <div>
+                        <p class="text-xs font-bold text-gray-500 uppercase tracking-wider">Phát sóng</p>
+                        <h3 id="stat-ps-total" class="text-2xl font-bold text-gray-800 mt-1">0</h3>
+                    </div>
+                    <div class="p-3 bg-emerald-50 text-emerald-600 rounded-full">
+                        <i data-lucide="wifi" class="w-6 h-6"></i>
+                    </div>
+                </div>
+                <div class="mt-4 pt-3 border-t border-gray-100 flex justify-between text-xs text-gray-600">
+                    <span>TB toàn thời gian:</span>
+                    <span id="stat-ps-avg" class="font-bold text-emerald-600">0 / ngày</span>
+                </div>
+            </div>
+        </div>
+
+        <!-- MONTHLY & WEEKLY STATS TABLES -->
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+            <div class="card p-5">
+                <div class="flex items-center justify-between pb-3 border-b border-gray-100 mb-3">
+                    <h3 class="font-bold text-gray-800 text-base flex items-center gap-2">
+                        <i data-lucide="calendar" class="w-5 h-5 text-indigo-600"></i>
+                        Thống Kê Tiến Độ & Trung Bình Theo Tháng
+                    </h3>
+                </div>
+                <div class="overflow-x-auto">
+                    <table class="w-full text-left text-xs text-gray-600">
+                        <thead class="bg-indigo-50 text-indigo-900 uppercase">
+                            <tr>
+                                <th class="py-2.5 px-3 rounded-l-md">Tháng</th>
+                                <th class="py-2.5 px-3 text-center">Chuyển Hàng<br><span class="text-[10px] text-gray-500 font-normal">(Tổng | TB/ngày)</span></th>
+                                <th class="py-2.5 px-3 text-center">Lắp Đặt<br><span class="text-[10px] text-gray-500 font-normal">(Tổng | TB/ngày)</span></th>
+                                <th class="py-2.5 px-3 text-center">Tích Hợp<br><span class="text-[10px] text-gray-500 font-normal">(Tổng | TB/ngày)</span></th>
+                                <th class="py-2.5 px-3 text-center rounded-r-md">Phát Sóng<br><span class="text-[10px] text-gray-500 font-normal">(Tổng | TB/ngày)</span></th>
+                            </tr>
+                        </thead>
+                        <tbody id="month-table-body" class="divide-y divide-gray-100"></tbody>
+                    </table>
+                </div>
+            </div>
+
+            <div class="card p-5">
+                <div class="flex items-center justify-between pb-3 border-b border-gray-100 mb-3">
+                    <h3 class="font-bold text-gray-800 text-base flex items-center gap-2">
+                        <i data-lucide="calendar-days" class="w-5 h-5 text-purple-600"></i>
+                        Thống Kê Theo Tuần (<span id="current-month-title">Tháng hiện tại</span>)
+                    </h3>
+                </div>
+                <div class="overflow-x-auto">
+                    <table class="w-full text-left text-xs text-gray-600">
+                        <thead class="bg-purple-50 text-purple-900 uppercase">
+                            <tr>
+                                <th class="py-2.5 px-3 rounded-l-md">Tuần</th>
+                                <th class="py-2.5 px-3 text-center">Chuyển Hàng<br><span class="text-[10px] text-gray-500 font-normal">(Tổng | TB/ngày)</span></th>
+                                <th class="py-2.5 px-3 text-center">Lắp Đặt<br><span class="text-[10px] text-gray-500 font-normal">(Tổng | TB/ngày)</span></th>
+                                <th class="py-2.5 px-3 text-center">Tích Hợp<br><span class="text-[10px] text-gray-500 font-normal">(Tổng | TB/ngày)</span></th>
+                                <th class="py-2.5 px-3 text-center rounded-r-md">Phát Sóng<br><span class="text-[10px] text-gray-500 font-normal">(Tổng | TB/ngày)</span></th>
+                            </tr>
+                        </thead>
+                        <tbody id="week-table-body" class="divide-y divide-gray-100"></tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+
+        <!-- CHARTS SECTION -->
+        <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+            <div class="card p-5 lg:col-span-2">
+                <div class="flex flex-col sm:flex-row sm:items-center justify-between pb-4 border-b border-gray-100 mb-4 gap-2">
+                    <h3 class="font-bold text-gray-800 text-base flex items-center gap-2">
+                        <i data-lucide="trending-up" class="w-5 h-5 text-blue-600"></i>
+                        Diễn Biến Tiến Độ Theo Thời Gian
+                    </h3>
+                    <div class="flex items-center gap-2">
+                        <span class="text-xs text-gray-500">Kiểu hiển thị:</span>
+                        <select id="chart-type" onchange="updateDashboard()" class="text-xs border rounded-md p-1.5 bg-gray-50">
+                            <option value="daily">Theo ngày (Số lượng)</option>
+                            <option value="cumulative" selected>Lũy kế theo thời gian</option>
+                        </select>
+                    </div>
+                </div>
+                <div class="relative h-80">
+                    <canvas id="timelineChart"></canvas>
+                </div>
+            </div>
+
+            <div class="card p-5">
+                <div class="pb-4 border-b border-gray-100 mb-4">
+                    <h3 class="font-bold text-gray-800 text-base flex items-center gap-2">
+                        <i data-lucide="pie-chart" class="w-5 h-5 text-purple-600"></i>
+                        Tỷ Lệ Hoàn Thành Hạng Mục
+                    </h3>
+                </div>
+                <div class="relative h-80 flex items-center justify-center">
+                    <canvas id="categoryChart"></canvas>
+                </div>
+            </div>
+        </div>
+
+        <!-- PROVINCE COMPARISON TABLE WITH 3 PARTNER SUMMARY ROWS -->
+        <div class="card p-5">
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between pb-4 border-b border-gray-100 mb-4 gap-2">
+                <h3 class="font-bold text-gray-800 text-base flex items-center gap-2">
+                    <i data-lucide="table" class="w-5 h-5 text-indigo-600"></i>
+                    Bảng Thống Kê Chi Tiết Theo Tỉnh & Đối Tác
+                </h3>
+                <span class="text-xs text-gray-500 font-medium">
+                    <span class="inline-block w-2.5 h-2.5 rounded-full bg-emerald-500 mr-1"></span>ITC: Bắc Ninh, Sơn La, Thanh Hóa, Nghệ An, Hà Tĩnh, Quảng Trị
+                </span>
+            </div>
+            <div class="overflow-x-auto">
+                <table class="w-full text-left text-xs text-gray-600">
+                    <thead class="bg-gray-50 text-gray-700 uppercase">
+                        <tr>
+                            <th class="py-3 px-3 rounded-l-lg">Tỉnh / Đối tác</th>
+                            <th class="py-3 px-3 text-center bg-blue-50 text-blue-700">Chuyển hàng<br><span class="text-[10px] text-gray-500 font-normal">(Tổng)</span></th>
+                            <th class="py-3 px-3 text-center bg-blue-100 text-blue-800">TB CH<br><span class="text-[10px] text-gray-500 font-normal">(Trạm/Ngày)</span></th>
+                            <th class="py-3 px-3 text-center bg-amber-50 text-amber-700">Lắp đặt<br><span class="text-[10px] text-gray-500 font-normal">(Tổng)</span></th>
+                            <th class="py-3 px-3 text-center bg-amber-100 text-amber-800">TB LĐ<br><span class="text-[10px] text-gray-500 font-normal">(Trạm/Ngày)</span></th>
+                            <th class="py-3 px-3 text-center bg-purple-50 text-purple-700">Tích hợp<br><span class="text-[10px] text-gray-500 font-normal">(Tổng)</span></th>
+                            <th class="py-3 px-3 text-center bg-purple-100 text-purple-800">TB TH<br><span class="text-[10px] text-gray-500 font-normal">(Trạm/Ngày)</span></th>
+                            <th class="py-3 px-3 text-center bg-emerald-50 text-emerald-700">Phát sóng<br><span class="text-[10px] text-gray-500 font-normal">(Tổng)</span></th>
+                            <th class="py-3 px-3 text-center bg-emerald-100 text-emerald-800 rounded-r-lg">TB PS<br><span class="text-[10px] text-gray-500 font-normal">(Trạm/Ngày)</span></th>
+                        </tr>
+                    </thead>
+                    <tbody id="province-table-body" class="divide-y divide-gray-100"></tbody>
+                </table>
+            </div>
+        </div>
+
+    </div>
+
+    <script>
+        Chart.register(ChartDataLabels);
+
+        const SHEET_ID = "1mc3kOfi81jd-RQz31kVQyHvTvl-PtiJUCMO2QH_YpEs";
+        const GID = "0";
+
+        // Danh sách tỉnh thuộc ITC (chuẩn hóa không dấu & có dấu để khớp 100%)
+        const ITC_PROVINCES = ['SON LA', 'BAC NINH', 'THANH HOA', 'NGHE AN', 'HA TINH', 'QUANG TRI', 'SƠN LA', 'BẮC NINH', 'THANH HÓA', 'NGHỆ AN', 'HÀ TĨNH', 'QUẢNG TRỊ'];
+
+        function isITCProvince(provName) {
+            if (!provName) return false;
+            const normalized = provName.toUpperCase().trim();
+            return ITC_PROVINCES.some(p => normalized.includes(p) || p.includes(normalized));
+        }
+
+        let rawData = [];
+        let timelineChartInstance = null;
+        let categoryChartInstance = null;
+
+        function parseExcelDate(val) {
+            if (val === null || val === undefined || val === '') return null;
+
+            // Date object
+            if (val instanceof Date && !isNaN(val.getTime())) {
+                const y = val.getFullYear();
+                const m = String(val.getMonth() + 1).padStart(2, '0');
+                const d = String(val.getDate()).padStart(2, '0');
+                return `${y}-${m}-${d}`;
+            }
+
+            // Excel serial date
+            if (typeof val === 'number') {
+                const dateObj = XLSX.SSF.parse_date_code(val);
+                if (dateObj) {
+                    const y = dateObj.y;
+                    const m = String(dateObj.m).padStart(2, '0');
+                    const d = String(dateObj.d).padStart(2, '0');
+                    return `${y}-${m}-${d}`;
+                }
+            }
+
+            const dateStr = String(val).trim();
+
+            // Google Sheets / Gviz: Date(2026,6,31)
+            const gvizMatch = dateStr.match(/^Date\((\d{4}),(\d+),(\d+)(?:,.*)?\)$/);
+            if (gvizMatch) {
+                const y = gvizMatch[1];
+                const m = String(parseInt(gvizMatch[2], 10) + 1).padStart(2, '0');
+                const d = String(parseInt(gvizMatch[3], 10)).padStart(2, '0');
+                return `${y}-${m}-${d}`;
+            }
+
+            // dd/mm/yyyy
+            const dmy = dateStr.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})/);
+            if (dmy) {
+                const d = dmy[1].padStart(2, '0');
+                const m = dmy[2].padStart(2, '0');
+                const y = dmy[3];
+                return `${y}-${m}-${d}`;
+            }
+
+            // yyyy-mm-dd
+            if (/^\d{4}-\d{2}-\d{2}/.test(dateStr)) {
+                return dateStr.substring(0, 10);
+            }
+
+            return null;
+        }
+
+        window.google = window.google || {};
+        window.google.visualization = window.google.visualization || {};
+        window.google.visualization.Query = window.google.visualization.Query || {};
+        window.google.visualization.Query.setResponse = function(response) {
+            handleGvizData(response);
+        };
+
+        function loadGoogleSheet() {
+            const statusEl = document.getElementById('sync-status');
+            const dotEl = document.getElementById('sync-dot');
+            statusEl.innerText = "Đang nạp dữ liệu từ Google Sheets...";
+            dotEl.className = "w-2 h-2 rounded-full bg-yellow-400 animate-pulse";
+
+            const oldScript = document.getElementById('gviz-script');
+            if (oldScript) oldScript.remove();
+
+            const script = document.createElement('script');
+            script.id = 'gviz-script';
+            script.src = `https://docs.google.com/spreadsheets/d/${SHEET_ID}/gviz/tq?gid=${GID}&_t=${Date.now()}`;
+            script.onerror = function() {
+                dotEl.className = "w-2 h-2 rounded-full bg-red-400";
+                statusEl.innerText = "Không thể tải (Vui lòng kiểm tra quyền chia sẻ)";
+            };
+            document.body.appendChild(script);
+        }
+
+        function handleGvizData(response) {
+            const statusEl = document.getElementById('sync-status');
+            const dotEl = document.getElementById('sync-dot');
+            const fileStatusEl = document.getElementById('file-status');
+
+            if (!response || !response.table || !response.table.rows) {
+                dotEl.className = "w-2 h-2 rounded-full bg-red-400";
+                statusEl.innerText = "Sheet không có dữ liệu";
+                return;
+            }
+
+            // Google Sheets có thể trả về label không đồng nhất.
+            // KHÔNG dùng includes('LD') / includes('TH') vì sẽ bắt nhầm:
+            // PROVINCE_OLD -> LD và VENDOR_TH -> TH.
+            // Ưu tiên tên cột chính xác, sau đó mới dùng alias an toàn.
+            const normalizeHeader = (value) => String(value || '')
+                .normalize('NFD')
+                .replace(/[\u0300-\u036f]/g, '')
+                .toUpperCase()
+                .replace(/[\s\-]+/g, '_')
+                .trim();
+
+            const cols = response.table.cols.map(c => normalizeHeader(c.label || c.id));
+            const rows = response.table.rows;
+
+            const findColumn = (exactNames, fallbackIndex) => {
+                const normalizedNames = exactNames.map(normalizeHeader);
+
+                // 1) Khớp chính xác
+                let idx = cols.findIndex(c => normalizedNames.includes(c));
+                if (idx !== -1) return idx;
+
+                // 2) Cho phép prefix cho các cột NGAY_*
+                idx = cols.findIndex(c =>
+                    normalizedNames.some(n => n.startsWith('NGAY_') && c.startsWith(n))
+                );
+                if (idx !== -1) return idx;
+
+                // 3) Fallback theo đúng cấu trúc file Excel hiện tại
+                return fallbackIndex;
+            };
+
+            const idxProvince = findColumn(
+                ['PROVINCE_NEW', 'PROVINCE', 'TINH', 'TỈNH', 'PROVINCE NAME'],
+                3
+            );
+
+            const idxSite = findColumn(
+                ['SITE5G', 'SITE', 'SITE_ID'],
+                6
+            );
+
+            const idxCH = findColumn(
+                ['NGAY_CH', 'NGAY CH', 'CHUYEN_HANG', 'CHUYEN HANG'],
+                8
+            );
+
+            const idxLD = findColumn(
+                ['NGAY_LD', 'NGAY LĐ', 'NGAY LD', 'LAP_DAT', 'LAP DAT'],
+                9
+            );
+
+            const idxTH = findColumn(
+                ['NGAY_TH', 'NGAY TH', 'TICH_HOP', 'TICH HOP'],
+                10
+            );
+
+            const idxPS = findColumn(
+                ['NGAY_PS', 'NGAY PS', 'PHAT_SONG', 'PHAT SONG'],
+                11
+            );
+
+            rawData = [];
+            rows.forEach(r => {
+                const c = r.c;
+                if (!c) return;
+
+                const getVal = (idx) => {
+                    if (idx == null || !c[idx]) return '';
+                    const cell = c[idx];
+
+                    // Ưu tiên giá trị formatted vì Gviz thường trả ngày dạng
+                    // "31/07/2026" hoặc "Date(2026,6,31)".
+                    if (cell.f !== undefined && cell.f !== null && cell.f !== '') return cell.f;
+                    if (cell.v !== undefined && cell.v !== null) return cell.v;
+                    return '';
+                };
+
+                const prov = getVal(idxProvince) || 'Khác';
+                const site = getVal(idxSite) || 'Unknown';
+
+                if (prov === 'PROVINCE_NEW' || prov === 'Tỉnh' || site === 'SITE5G') return;
+
+                rawData.push({
+                    PROVINCE_NEW: String(prov).trim(),
+                    SITE5G: String(site).trim(),
+                    NGAY_CH: parseExcelDate(getVal(idxCH)),
+                    NGAY_LD: parseExcelDate(getVal(idxLD)),
+                    NGAY_TH: parseExcelDate(getVal(idxTH)),
+                    NGAY_PS: parseExcelDate(getVal(idxPS))
+                });
+            });
+
+            initProvinceDropdown();
+            updateDashboard();
+
+            statusEl.innerText = `Đã đồng bộ: ${new Date().toLocaleTimeString('vi-VN')}`;
+            dotEl.className = "w-2 h-2 rounded-full bg-emerald-400";
+            fileStatusEl.innerText = `Đã cập nhật tự động từ Google Sheets (${rawData.length.toLocaleString()} trạm)`;
+        }
+
+        function processRawJson(json) {
+            rawData = json.map(row => {
+                const province = row['PROVINCE_NEW'] || row['Province'] || row['Tỉnh'] || row['TINH'] || row['PROVINCE'] || 'Khác';
+                const site = row['SITE5G'] || row['Site'] || row['SITE'] || 'Unknown';
+                const hopDong = row['HOP_DONG'] || row['HD'] || '';
+
+                return {
+                    HOP_DONG: hopDong,
+                    PROVINCE_NEW: province,
+                    SITE5G: site,
+                    NGAY_CH: parseExcelDate(row['NGAY_CH'] || row['Ngày CH'] || row['CH']),
+                    NGAY_LD: parseExcelDate(row['NGAY_LD'] || row['Ngày LĐ'] || row['LD'] || row['LĐ']),
+                    NGAY_TH: parseExcelDate(row['NGAY_TH'] || row['Ngày TH'] || row['TH']),
+                    NGAY_PS: parseExcelDate(row['NGAY_PS'] || row['Ngày PS'] || row['PS'])
+                };
+            });
+
+            initProvinceDropdown();
+            updateDashboard();
+        }
+
+        function handleFileUpload(event) {
+            const file = event.target.files[0];
+            if (!file) return;
+
+            const reader = new FileReader();
+            reader.onload = function(e) {
+                const data = new Uint8Array(e.target.result);
+                const workbook = XLSX.read(data, { type: 'array' });
+                const firstSheet = workbook.Sheets[workbook.SheetNames[0]];
+                const json = XLSX.utils.sheet_to_json(firstSheet);
+
+                processRawJson(json);
+
+                document.getElementById('sync-status').innerText = `Nạp từ File: ${file.name}`;
+                document.getElementById('sync-dot').className = "w-2 h-2 rounded-full bg-blue-400";
+                document.getElementById('file-status').innerText = `Đã nạp file: ${file.name} (${rawData.length} dòng)`;
+            };
+            reader.readAsArrayBuffer(file);
+        }
+
+        function initProvinceDropdown() {
+            const select = document.getElementById('province-select');
+            select.innerHTML = '<option value="ALL">-- Tất cả các Tỉnh --</option>';
+            const provinces = [...new Set(rawData.map(item => item.PROVINCE_NEW).filter(Boolean))].sort();
+            provinces.forEach(p => {
+                const opt = document.createElement('option');
+                opt.value = p;
+                opt.textContent = p;
+                select.appendChild(opt);
+            });
+        }
+
+        function resetFilters() {
+            document.getElementById('province-select').value = 'ALL';
+            document.getElementById('start-date').value = '';
+            document.getElementById('end-date').value = '';
+            updateDashboard();
+        }
+
+        function updateDashboard() {
+            const selectedProvince = document.getElementById('province-select').value;
+            const startDate = document.getElementById('start-date').value;
+            const endDate = document.getElementById('end-date').value;
+
+            const isDateInRange = (d) => {
+                if (!d) return false;
+                if (startDate && d < startDate) return false;
+                if (endDate && d > endDate) return false;
+                return true;
+            };
+
+            const provinceData = rawData.filter(item => {
+                return selectedProvince === 'ALL' || item.PROVINCE_NEW === selectedProvince;
+            });
+
+            let totalCH = 0, totalLD = 0, totalTH = 0, totalPS = 0;
+            const datesCH = new Set(), datesLD = new Set(), datesTH = new Set(), datesPS = new Set();
+            const allInRangeDates = new Set();
+            let totalSitesInRange = 0;
+
+            const provinceMap = {};
+
+            // Dữ liệu tổng hợp theo Đối tác
+            const summaryPartner = {
+                ITC: { name: 'TỔNG ĐỐI TÁC ITC', ch: 0, ld: 0, th: 0, ps: 0, datesCH: new Set(), datesLD: new Set(), datesTH: new Set(), datesPS: new Set() },
+                Solution: { name: 'TỔNG ĐỐI TÁC SOLUTION', ch: 0, ld: 0, th: 0, ps: 0, datesCH: new Set(), datesLD: new Set(), datesTH: new Set(), datesPS: new Set() },
+                Total: { name: 'TỔNG TOÀN DỰ ÁN', ch: 0, ld: 0, th: 0, ps: 0, datesCH: new Set(), datesLD: new Set(), datesTH: new Set(), datesPS: new Set() }
+            };
+
+            provinceData.forEach(item => {
+                const p = item.PROVINCE_NEW || 'N/A';
+                if (!provinceMap[p]) {
+                    provinceMap[p] = { ch: 0, ld: 0, th: 0, ps: 0, datesCH: new Set(), datesLD: new Set(), datesTH: new Set(), datesPS: new Set() };
+                }
+
+                const partnerKey = isITCProvince(p) ? 'ITC' : 'Solution';
+                let hasActionInRange = false;
+
+                if (isDateInRange(item.NGAY_CH)) {
+                    totalCH++;
+                    datesCH.add(item.NGAY_CH);
+                    allInRangeDates.add(item.NGAY_CH);
+                    provinceMap[p].ch++;
+                    provinceMap[p].datesCH.add(item.NGAY_CH);
+
+                    summaryPartner[partnerKey].ch++;
+                    summaryPartner[partnerKey].datesCH.add(item.NGAY_CH);
+                    summaryPartner['Total'].ch++;
+                    summaryPartner['Total'].datesCH.add(item.NGAY_CH);
+                    hasActionInRange = true;
+                }
+                if (isDateInRange(item.NGAY_LD)) {
+                    totalLD++;
+                    datesLD.add(item.NGAY_LD);
+                    allInRangeDates.add(item.NGAY_LD);
+                    provinceMap[p].ld++;
+                    provinceMap[p].datesLD.add(item.NGAY_LD);
+
+                    summaryPartner[partnerKey].ld++;
+                    summaryPartner[partnerKey].datesLD.add(item.NGAY_LD);
+                    summaryPartner['Total'].ld++;
+                    summaryPartner['Total'].datesLD.add(item.NGAY_LD);
+                    hasActionInRange = true;
+                }
+                if (isDateInRange(item.NGAY_TH)) {
+                    totalTH++;
+                    datesTH.add(item.NGAY_TH);
+                    allInRangeDates.add(item.NGAY_TH);
+                    provinceMap[p].th++;
+                    provinceMap[p].datesTH.add(item.NGAY_TH);
+
+                    summaryPartner[partnerKey].th++;
+                    summaryPartner[partnerKey].datesTH.add(item.NGAY_TH);
+                    summaryPartner['Total'].th++;
+                    summaryPartner['Total'].datesTH.add(item.NGAY_TH);
+                    hasActionInRange = true;
+                }
+                if (isDateInRange(item.NGAY_PS)) {
+                    totalPS++;
+                    datesPS.add(item.NGAY_PS);
+                    allInRangeDates.add(item.NGAY_PS);
+                    provinceMap[p].ps++;
+                    provinceMap[p].datesPS.add(item.NGAY_PS);
+
+                    summaryPartner[partnerKey].ps++;
+                    summaryPartner[partnerKey].datesPS.add(item.NGAY_PS);
+                    summaryPartner['Total'].ps++;
+                    summaryPartner['Total'].datesPS.add(item.NGAY_PS);
+                    hasActionInRange = true;
+                }
+
+                if (!startDate && !endDate) {
+                    totalSitesInRange++;
+                } else if (hasActionInRange) {
+                    totalSitesInRange++;
+                }
+            });
+
+            document.getElementById('total-sites-kpi').innerText = totalSitesInRange.toLocaleString();
+
+            document.getElementById('stat-ch-total').innerText = totalCH;
+            document.getElementById('stat-ld-total').innerText = totalLD;
+            document.getElementById('stat-th-total').innerText = totalTH;
+            document.getElementById('stat-ps-total').innerText = totalPS;
+
+            const daysCH = datesCH.size || 1;
+            const daysLD = datesLD.size || 1;
+            const daysTH = datesTH.size || 1;
+            const daysPS = datesPS.size || 1;
+
+            document.getElementById('stat-ch-avg').innerText = (totalCH / daysCH).toFixed(1) + ' / ngày';
+            document.getElementById('stat-ld-avg').innerText = (totalLD / daysLD).toFixed(1) + ' / ngày';
+            document.getElementById('stat-th-avg').innerText = (totalTH / daysTH).toFixed(1) + ' / ngày';
+            document.getElementById('stat-ps-avg').innerText = (totalPS / daysPS).toFixed(1) + ' / ngày';
+
+            renderProvinceTable(provinceMap, summaryPartner, selectedProvince);
+            renderMonthlyTable(provinceData, isDateInRange);
+            renderWeeklyTable(provinceData, isDateInRange, allInRangeDates);
+            renderTimelineChart(provinceData, isDateInRange, allInRangeDates);
+            renderCategoryChart(totalCH, totalLD, totalTH, totalPS);
+        }
+
+        // BẢNG THỐNG KÊ CHI TIẾT THEO TỈNH + 3 DÒNG TỔNG HỢP ITC, SOLUTION & TOÀN DỰ ÁN
+        function renderProvinceTable(provinceMap, summaryPartner, selectedProvince) {
+            const tbody = document.getElementById('province-table-body');
+            tbody.innerHTML = '';
+
+            // Hàm tạo dòng tổng hợp đối tác
+            const renderSummaryRow = (row, bgClass, textClass, badgeText, borderClass = '') => {
+                const dCH = row.datesCH.size || 1;
+                const dLD = row.datesLD.size || 1;
+                const dTH = row.datesTH.size || 1;
+                const dPS = row.datesPS.size || 1;
+
+                return `
+                    <tr class="${bgClass} ${borderClass} font-bold transition">
+                        <td class="py-3 px-3 ${textClass} flex items-center gap-2">
+                            <span>${row.name}</span>
+                            <span class="text-[10px] uppercase px-2 py-0.5 rounded-full bg-white/80 border font-semibold shadow-sm">${badgeText}</span>
+                        </td>
+                        <td class="py-3 px-3 text-center text-blue-700 font-extrabold">${row.ch}</td>
+                        <td class="py-3 px-3 text-center text-blue-900 bg-blue-100/50 font-bold">${(row.ch / dCH).toFixed(1)}</td>
+                        <td class="py-3 px-3 text-center text-amber-700 font-extrabold">${row.ld}</td>
+                        <td class="py-3 px-3 text-center text-amber-900 bg-amber-100/50 font-bold">${(row.ld / dLD).toFixed(1)}</td>
+                        <td class="py-3 px-3 text-center text-purple-700 font-extrabold">${row.th}</td>
+                        <td class="py-3 px-3 text-center text-purple-900 bg-purple-100/50 font-bold">${(row.th / dTH).toFixed(1)}</td>
+                        <td class="py-3 px-3 text-center text-emerald-700 font-extrabold">${row.ps}</td>
+                        <td class="py-3 px-3 text-center text-emerald-900 bg-emerald-100/50 font-bold">${(row.ps / dPS).toFixed(1)}</td>
+                    </tr>
+                `;
+            };
+
+            // Khi ở chế độ xem tất cả các tỉnh, hiển thị 3 dòng tổng hợp lên đầu bảng
+            if (selectedProvince === 'ALL') {
+                // 1. TỔNG TOÀN DỰ ÁN
+                tbody.innerHTML += renderSummaryRow(summaryPartner['Total'], 'bg-gradient-to-r from-blue-50 to-indigo-50', 'text-indigo-900', 'Toàn quốc', 'border-b-2 border-indigo-200');
+                // 2. TỔNG ITC
+                tbody.innerHTML += renderSummaryRow(summaryPartner['ITC'], 'bg-emerald-50/60', 'text-emerald-900', '6 Tỉnh ITC', 'border-b border-emerald-200');
+                // 3. TỔNG SOLUTION
+                tbody.innerHTML += renderSummaryRow(summaryPartner['Solution'], 'bg-sky-50/60', 'text-sky-900', 'Solution', 'border-b-2 border-gray-300');
+            }
+
+            const sortedProvinces = Object.keys(provinceMap).sort();
+            if (sortedProvinces.length === 0) {
+                tbody.innerHTML += '<tr><td colspan="9" class="py-4 text-center text-gray-400">Không có dữ liệu trong khoảng thời gian này</td></tr>';
+                return;
+            }
+
+            sortedProvinces.forEach(p => {
+                const row = provinceMap[p];
+                const daysCH = row.datesCH.size || 1;
+                const daysLD = row.datesLD.size || 1;
+                const daysTH = row.datesTH.size || 1;
+                const daysPS = row.datesPS.size || 1;
+                const isITC = isITCProvince(p);
+
+                tbody.innerHTML += `
+                    <tr class="hover:bg-gray-50 transition">
+                        <td class="py-3 px-3 font-semibold text-gray-800 flex items-center justify-between">
+                            <span>${p}</span>
+                            <span class="text-[9px] px-1.5 py-0.5 rounded font-bold ${isITC ? 'bg-emerald-100 text-emerald-700' : 'bg-sky-100 text-sky-700'}">${isITC ? 'ITC' : 'Solution'}</span>
+                        </td>
+                        <td class="py-3 px-3 text-center text-blue-600 font-bold">${row.ch}</td>
+                        <td class="py-3 px-3 text-center text-blue-800 bg-blue-50/50 font-medium">${(row.ch / daysCH).toFixed(1)}</td>
+                        <td class="py-3 px-3 text-center text-amber-600 font-bold">${row.ld}</td>
+                        <td class="py-3 px-3 text-center text-amber-800 bg-amber-50/50 font-medium">${(row.ld / daysLD).toFixed(1)}</td>
+                        <td class="py-3 px-3 text-center text-purple-600 font-bold">${row.th}</td>
+                        <td class="py-3 px-3 text-center text-purple-800 bg-purple-50/50 font-medium">${(row.th / daysTH).toFixed(1)}</td>
+                        <td class="py-3 px-3 text-center text-emerald-600 font-bold">${row.ps}</td>
+                        <td class="py-3 px-3 text-center text-emerald-800 bg-emerald-50/50 font-medium">${(row.ps / daysPS).toFixed(1)}</td>
+                    </tr>
+                `;
+            });
+        }
+
+        function renderMonthlyTable(data, isDateInRange) {
+            const monthMap = {};
+
+            const addRecord = (dateStr, type) => {
+                if (!isDateInRange(dateStr)) return;
+                const m = dateStr.substring(0, 7);
+                if (!monthMap[m]) {
+                    monthMap[m] = { ch: 0, ld: 0, th: 0, ps: 0, dates: new Set() };
+                }
+                monthMap[m][type]++;
+                monthMap[m].dates.add(dateStr);
+            };
+
+            data.forEach(item => {
+                addRecord(item.NGAY_CH, 'ch');
+                addRecord(item.NGAY_LD, 'ld');
+                addRecord(item.NGAY_TH, 'th');
+                addRecord(item.NGAY_PS, 'ps');
+            });
+
+            const tbody = document.getElementById('month-table-body');
+            tbody.innerHTML = '';
+
+            const sortedMonths = Object.keys(monthMap).sort().reverse();
+            if (sortedMonths.length === 0) {
+                tbody.innerHTML = '<tr><td colspan="5" class="py-3 text-center text-gray-400">Không có dữ liệu</td></tr>';
+                return;
+            }
+
+            sortedMonths.forEach(m => {
+                const row = monthMap[m];
+                const activeDays = row.dates.size || 1;
+
+                tbody.innerHTML += `
+                    <tr class="hover:bg-gray-50 transition">
+                        <td class="py-2.5 px-3 font-semibold text-gray-800">${m}</td>
+                        <td class="py-2.5 px-3 text-center"><span class="font-bold text-blue-600">${row.ch}</span> <span class="text-gray-400">|</span> <span class="text-gray-600">${(row.ch/activeDays).toFixed(1)}</span></td>
+                        <td class="py-2.5 px-3 text-center"><span class="font-bold text-amber-600">${row.ld}</span> <span class="text-gray-400">|</span> <span class="text-gray-600">${(row.ld/activeDays).toFixed(1)}</span></td>
+                        <td class="py-2.5 px-3 text-center"><span class="font-bold text-purple-600">${row.th}</span> <span class="text-gray-400">|</span> <span class="text-gray-600">${(row.th/activeDays).toFixed(1)}</span></td>
+                        <td class="py-2.5 px-3 text-center"><span class="font-bold text-emerald-600">${row.ps}</span> <span class="text-gray-400">|</span> <span class="text-gray-600">${(row.ps/activeDays).toFixed(1)}</span></td>
+                    </tr>
+                `;
+            });
+        }
+
+        function getWeekOfMonth(dateObj) {
+            const day = dateObj.getDate();
+            if (day <= 7) return 'Tuần 1 (1-7)';
+            if (day <= 14) return 'Tuần 2 (8-14)';
+            if (day <= 21) return 'Tuần 3 (15-21)';
+            if (day <= 28) return 'Tuần 4 (22-28)';
+            return 'Tuần 5 (29+)';
+        }
+
+        function renderWeeklyTable(data, isDateInRange, allInRangeDates) {
+            const sortedDates = [...allInRangeDates].sort();
+            if (sortedDates.length === 0) {
+                document.getElementById('week-table-body').innerHTML = '<tr><td colspan="5" class="py-3 text-center text-gray-400">Không có dữ liệu</td></tr>';
+                return;
+            }
+
+            const latestDateStr = sortedDates[sortedDates.length - 1];
+            const targetMonth = latestDateStr.substring(0, 7);
+            document.getElementById('current-month-title').innerText = `Tháng ${targetMonth}`;
+
+            const weeksMap = {
+                'Tuần 1 (1-7)': { ch: 0, ld: 0, th: 0, ps: 0, days: 7 },
+                'Tuần 2 (8-14)': { ch: 0, ld: 0, th: 0, ps: 0, days: 7 },
+                'Tuần 3 (15-21)': { ch: 0, ld: 0, th: 0, ps: 0, days: 7 },
+                'Tuần 4 (22-28)': { ch: 0, ld: 0, th: 0, ps: 0, days: 7 },
+                'Tuần 5 (29+)': { ch: 0, ld: 0, th: 0, ps: 0, days: 3 }
+            };
+
+            const addWeekRecord = (dateStr, type) => {
+                if (!isDateInRange(dateStr) || !dateStr.startsWith(targetMonth)) return;
+                const d = new Date(dateStr);
+                const weekKey = getWeekOfMonth(d);
+                if (weeksMap[weekKey]) {
+                    weeksMap[weekKey][type]++;
+                }
+            };
+
+            data.forEach(item => {
+                addWeekRecord(item.NGAY_CH, 'ch');
+                addWeekRecord(item.NGAY_LD, 'ld');
+                addWeekRecord(item.NGAY_TH, 'th');
+                addWeekRecord(item.NGAY_PS, 'ps');
+            });
+
+            const tbody = document.getElementById('week-table-body');
+            tbody.innerHTML = '';
+
+            Object.keys(weeksMap).forEach(wKey => {
+                const row = weeksMap[wKey];
+                const daysInWeek = row.days;
+
+                tbody.innerHTML += `
+                    <tr class="hover:bg-gray-50 transition">
+                        <td class="py-2.5 px-3 font-semibold text-gray-800">${wKey}</td>
+                        <td class="py-2.5 px-3 text-center"><span class="font-bold text-blue-600">${row.ch}</span> <span class="text-gray-400">|</span> <span class="text-gray-600">${(row.ch/daysInWeek).toFixed(1)}</span></td>
+                        <td class="py-2.5 px-3 text-center"><span class="font-bold text-amber-600">${row.ld}</span> <span class="text-gray-400">|</span> <span class="text-gray-600">${(row.ld/daysInWeek).toFixed(1)}</span></td>
+                        <td class="py-2.5 px-3 text-center"><span class="font-bold text-purple-600">${row.th}</span> <span class="text-gray-400">|</span> <span class="text-gray-600">${(row.th/daysInWeek).toFixed(1)}</span></td>
+                        <td class="py-2.5 px-3 text-center"><span class="font-bold text-emerald-600">${row.ps}</span> <span class="text-gray-400">|</span> <span class="text-gray-600">${(row.ps/daysInWeek).toFixed(1)}</span></td>
+                    </tr>
+                `;
+            });
+        }
+
+        function renderTimelineChart(data, isDateInRange, allInRangeDates) {
+            const chartType = document.getElementById('chart-type').value;
+            const startDate = document.getElementById('start-date').value;
+            const endDate = document.getElementById('end-date').value;
+
+            let sortedDates = [];
+
+            if (startDate && endDate && startDate <= endDate) {
+                let curr = new Date(startDate);
+                const end = new Date(endDate);
+                while (curr <= end) {
+                    sortedDates.push(curr.toISOString().split('T')[0]);
+                    curr.setDate(curr.getDate() + 1);
+                }
+            } else {
+                sortedDates = [...allInRangeDates].sort();
+            }
+
+            const dailyData = { ch: {}, ld: {}, th: {}, ps: {} };
+            sortedDates.forEach(d => { dailyData.ch[d] = 0; dailyData.ld[d] = 0; dailyData.th[d] = 0; dailyData.ps[d] = 0; });
+
+            data.forEach(item => {
+                if (isDateInRange(item.NGAY_CH) && dailyData.ch[item.NGAY_CH] !== undefined) dailyData.ch[item.NGAY_CH]++;
+                if (isDateInRange(item.NGAY_LD) && dailyData.ld[item.NGAY_LD] !== undefined) dailyData.ld[item.NGAY_LD]++;
+                if (isDateInRange(item.NGAY_TH) && dailyData.th[item.NGAY_TH] !== undefined) dailyData.th[item.NGAY_TH]++;
+                if (isDateInRange(item.NGAY_PS) && dailyData.ps[item.NGAY_PS] !== undefined) dailyData.ps[item.NGAY_PS]++;
+            });
+
+            let chSeries = sortedDates.map(d => dailyData.ch[d]);
+            let ldSeries = sortedDates.map(d => dailyData.ld[d]);
+            let thSeries = sortedDates.map(d => dailyData.th[d]);
+            let psSeries = sortedDates.map(d => dailyData.ps[d]);
+
+            if (chartType === 'cumulative') {
+                const makeCumulative = arr => arr.reduce((acc, val, i) => [...acc, (acc[i-1] || 0) + val], []);
+                chSeries = makeCumulative(chSeries);
+                ldSeries = makeCumulative(ldSeries);
+                thSeries = makeCumulative(thSeries);
+                psSeries = makeCumulative(psSeries);
+            }
+
+            const ctx = document.getElementById('timelineChart').getContext('2d');
+            if (timelineChartInstance) timelineChartInstance.destroy();
+
+            timelineChartInstance = new Chart(ctx, {
+                type: 'line',
+                data: {
+                    labels: sortedDates,
+                    datasets: [
+                        { label: 'Chuyển hàng', data: chSeries, borderColor: '#3b82f6', backgroundColor: '#3b82f620', tension: 0.2 },
+                        { label: 'Lắp đặt', data: ldSeries, borderColor: '#f59e0b', backgroundColor: '#f59e0b20', tension: 0.2 },
+                        { label: 'Tích hợp', data: thSeries, borderColor: '#a855f7', backgroundColor: '#a855f720', tension: 0.2 },
+                        { label: 'Phát sóng', data: psSeries, borderColor: '#10b981', backgroundColor: '#10b98120', tension: 0.2 }
+                    ]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: {
+                        datalabels: {
+                            // Giảm mật độ nhãn để các giá trị không chồng lên nhau.
+                            // Luôn hiển thị điểm cuối và các điểm cách nhau 2 ngày.
+                            display: function(context) {
+                                const value = context.dataset.data[context.dataIndex];
+                                const lastIndex = context.dataset.data.length - 1;
+                                return value > 0 && (context.dataIndex % 2 === 0 || context.dataIndex === lastIndex);
+                            },
+                            anchor: 'center',
+                            align: function(context) {
+                                return context.datasetIndex % 2 === 0 ? 'top' : 'bottom';
+                            },
+                            offset: function(context) {
+                                return context.datasetIndex === 0 || context.datasetIndex === 1 ? 6 : 16;
+                            },
+                            clamp: true,
+                            clip: false,
+                            font: { size: 9, weight: 'bold' },
+                            formatter: function(value) {
+                                return value > 0 ? value : '';
+                            }
+                        }
+                    },
+                    scales: {
+                        y: { beginAtZero: true }
+                    }
+                }
+            });
+        }
+
+        function renderCategoryChart(ch, ld, th, ps) {
+            const ctx = document.getElementById('categoryChart').getContext('2d');
+            if (categoryChartInstance) categoryChartInstance.destroy();
+
+            categoryChartInstance = new Chart(ctx, {
+                type: 'doughnut',
+                data: {
+                    labels: ['Chuyển hàng', 'Lắp đặt', 'Tích hợp', 'Phát sóng'],
+                    datasets: [{
+                        data: [ch, ld, th, ps],
+                        backgroundColor: ['#3b82f6', '#f59e0b', '#a855f7', '#10b981']
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: {
+                        datalabels: {
+                            color: '#ffffff',
+                            font: { weight: 'bold', size: 11 },
+                            formatter: (value, ctx) => {
+                                let sum = 0;
+                                let dataArr = ctx.chart.data.datasets[0].data;
+                                dataArr.map(data => { sum += data; });
+                                if (sum === 0 || value === 0) return '';
+                                let percentage = (value * 100 / sum).toFixed(1) + "%";
+                                return `${value}\n(${percentage})`;
+                            }
+                        }
+                    }
+                }
+            });
+        }
+
+        window.onload = function() {
+            lucide.createIcons();
+            loadGoogleSheet();
+            setInterval(() => loadGoogleSheet(), 3 * 60 * 1000);
+        };
+    </script>
+</body>
+</html>
